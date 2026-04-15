@@ -1,9 +1,11 @@
 import gradio as gr
 import torch
 import argparse
+import gc
+import os
+import tempfile
 from ovi.ovi_fusion_engine import OviFusionEngine, DEFAULT_CONFIG
 from diffusers import FluxPipeline
-import tempfile
 from ovi.utils.io_utils import save_video
 from ovi.utils.processing_utils import clean_text, scale_hw_to_area_divisible
 
@@ -76,10 +78,9 @@ def generate_video(
     video_negative_prompt,
     audio_negative_prompt,
 ):
+    output_path = None
     try:
-        image_path = None
-        if image is not None:
-            image_path = image
+        image_path = image if image is not None else None
 
         generated_video, generated_audio, _ = ovi_engine.generate(
             text_prompt=text_prompt,
@@ -96,14 +97,27 @@ def generate_video(
             audio_negative_prompt=audio_negative_prompt,
         )
 
-        tmpfile = tempfile.NamedTemporaryFile(suffix=".mp4", delete=False)
-        output_path = tmpfile.name
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmpfile:
+            output_path = tmpfile.name
         save_video(output_path, generated_video, generated_audio, fps=24, sample_rate=16000)
 
         return output_path
+    except torch.cuda.OutOfMemoryError as e:
+        if output_path and os.path.exists(output_path):
+            os.unlink(output_path)
+        torch.cuda.empty_cache()
+        gc.collect()
+        print(f"GPU out of memory: {e}. Try reducing resolution or sample steps.")
+        return None
     except Exception as e:
+        if output_path and os.path.exists(output_path):
+            os.unlink(output_path)
         print(f"Error during video generation: {e}")
         return None
+    finally:
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
 
 def generate_image(text_prompt, image_seed, image_height, image_width):
@@ -121,9 +135,10 @@ def generate_image(text_prompt, image_seed, image_height, image_width):
         generator=torch.Generator().manual_seed(int(image_seed))
     ).images[0]
 
-    tmpfile = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
-    image.save(tmpfile.name)
-    return tmpfile.name
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmpfile:
+        output_path = tmpfile.name
+    image.save(output_path)
+    return output_path
 
 
 # Build UI

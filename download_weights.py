@@ -35,7 +35,7 @@ def timed_download(repo_id: str, local_dir: str, allow_patterns: list):
         f"in {elapsed:.2f} seconds. Files saved at: {local_dir}"
     )
 
-def main(output_dir: str):
+def main(output_dir: str, models: list):
     # Wan2.2
     wan_dir = os.path.join(output_dir, "Wan2.2-TI2V-5B")
     timed_download(
@@ -59,15 +59,16 @@ def main(output_dir: str):
         ]
     )
 
-    ovi_dir = os.path.join(output_dir, "Ovi")
-    assert all(m in NAME_TO_MODELS_MAP for m in args.models), f"Invalid model names {args.models}. Valid options are: {list(NAME_TO_MODELS_MAP.keys())}"
+    invalid = [m for m in models if m not in NAME_TO_MODELS_MAP]
+    if invalid:
+        raise ValueError(f"Ungültige Modellnamen: {invalid}. Gültige Optionen: {list(NAME_TO_MODELS_MAP.keys())}")
 
-    models = [NAME_TO_MODELS_MAP[m] for m in args.models]
-    
+    ovi_dir = os.path.join(output_dir, "Ovi")
+    model_files = [NAME_TO_MODELS_MAP[m] for m in models]
     timed_download(
         repo_id="chetwinlow1/Ovi",
         local_dir=ovi_dir,
-        allow_patterns=models
+        allow_patterns=model_files
     )
 
 if __name__ == "__main__":
@@ -85,4 +86,4 @@ if __name__ == "__main__":
         default=["720x720_5s", "960x960_5s", "960x960_10s"],
     )
     args = parser.parse_args()
-    main(args.output_dir)
+    main(args.output_dir, args.models)
